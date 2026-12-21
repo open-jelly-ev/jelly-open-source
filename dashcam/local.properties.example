@@ -1,0 +1,3 @@
+# Copie para local.properties (gitignored) e aponte para o SEU Firebase.
+# URL do Realtime Database do seu projeto (mesmo usado pelo app sentinela).
+RTDB_URL=https://your-project-default-rtdb.firebaseio.com

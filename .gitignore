@@ -1,0 +1,41 @@
+# ── config por instalação (copiar os *.example e ajustar) ──
+local.properties
+store.env
+firebase.env
+.firebaserc
+firebase.json
+.env
+google-services.json
+firebase_options.dart
+jelly_deploy.dart
+secrets/
+
+# ── builds ──
+build/
+vendor/
+.dart_tool/
+.android/
+.gradle/
+.cxx/
+*.iml
+.idea/
+.vscode/
+
+# ── python/node ──
+__pycache__/
+*.pyc
+venv/
+.venv/
+node_modules/
+
+# ── os ──
+.DS_Store
+
+# ── flutter generated ──
+**/ios/Flutter/ephemeral/
+**/ios/Flutter/flutter_export_environment.sh
+**/ios/Flutter/Generated.xcconfig
+**/android/local.properties
+.flutter-plugins
+.flutter-plugins-dependencies
+jelly-app/functions/geely_client/geetest_solver.py

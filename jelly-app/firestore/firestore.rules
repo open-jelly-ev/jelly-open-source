@@ -1,0 +1,57 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function isMember(acc) {
+      return signedIn()
+          && request.auth.uid in acc.data.memberUids;
+    }
+
+    // --- contas Geely ----------------------------------------------------
+    match /geelyAccounts/{accountId} {
+      allow get, list: if isMember(resource);
+      allow create, update, delete: if false;   // só via callable/Admin SDK
+
+      // credenciais: ninguém lê/escreve pelo cliente
+      match /secrets/{doc} {
+        allow read, write: if false;
+      }
+
+      // cada membro escreve e lê só o próprio token FCM
+      match /fcmTokens/{uid} {
+        allow get: if signedIn() && request.auth.uid == uid
+            && isMember(get(/databases/$(database)/documents/geelyAccounts/$(accountId)));
+        allow list: if false;
+        allow write: if signedIn()
+            && request.auth.uid == uid
+            && isMember(get(/databases/$(database)/documents/geelyAccounts/$(accountId)))
+            && request.resource.data.keys().hasOnly(['token', 'platform', 'updatedAt', 'email']);
+      }
+    }
+
+    // --- veículos (espelho de status escrito pelo servidor) --------------
+    match /vehicles/{vin} {
+      allow get, list: if isMember(resource);
+      allow write: if false;
+    }
+
+    // --- histórico de eventos --------------------------------------------
+    match /geelyEvents/{id} {
+      allow get, list: if signedIn()
+          && request.auth.uid in get(/databases/$(database)/documents/geelyAccounts/$(resource.data.accountId)).data.memberUids;
+      allow write: if false;
+    }
+
+    // --- challenges OTP (criados/lidos só pelo servidor) -----------------
+    match /otpChallenges/{id} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

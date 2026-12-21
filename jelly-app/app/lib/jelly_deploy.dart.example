@@ -1,0 +1,5 @@
+/// Deploy-time config — copy to jelly_deploy.dart (gitignored).
+///
+/// Region where the `jelly` Cloud Functions are deployed; the app calls
+/// this region. Must match JELLY_FUNCTIONS_REGION in functions/.env.
+const String kJellyFunctionsRegion = 'us-central1';

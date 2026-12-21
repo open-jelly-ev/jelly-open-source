@@ -1,0 +1,38 @@
+{
+  "database": {
+    "rules": "firebase/database.rules.json"
+  },
+  "firestore": {
+    "rules": "jelly-app/firestore/firestore.rules",
+    "indexes": "jelly-app/firestore/firestore.indexes.json"
+  },
+  "functions": [
+    {
+      "source": "jelly-app/functions",
+      "codebase": "jelly",
+      "runtime": "python312",
+      "ignore": [
+        "venv",
+        ".git",
+        "*.log",
+        "__pycache__",
+        "spike",
+        "out"
+      ]
+    }
+  ],
+  "hosting": {
+    "site": "your-firebase-project",
+    "public": "sentinel/build/web",
+    "ignore": [
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  }
+}

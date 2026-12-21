@@ -1,0 +1,18 @@
+{
+  "name": "jelly-push-listener",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tencent IM (TIM) push listener → Firestore + FCM for jelly-app",
+  "type": "commonjs",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "check": "node --check src/index.js"
+  },
+  "dependencies": {
+    "@tencentcloud/chat": "^3.5.4",
+    "firebase-admin": "^13.6.0",
+    "ws": "^8.18.3",
+    "xhr2": "^0.2.1"
+  }
+}

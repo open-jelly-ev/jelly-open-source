@@ -1,0 +1,3 @@
+# Copie para local.properties (gitignored) e aponte para o SEU bucket.
+# index.json publicado pelo tools/publish.sh num bucket GCS público.
+STORE_INDEX_URL=https://storage.googleapis.com/your-appstore-bucket/index.json

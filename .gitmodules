@@ -1,0 +1,12 @@
+[submodule "refs/evcam-suyunkai"]
+	path = refs/evcam-suyunkai
+	url = https://github.com/suyunkai/EVCam.git
+[submodule "refs/evcam-ilmir96"]
+	path = refs/evcam-ilmir96
+	url = https://github.com/ilmir96/EVCam.git
+[submodule "refs/geely-connect"]
+	path = refs/geely-connect
+	url = https://github.com/YossiKon/geely-connect.git
+[submodule "refs/geely-global-ha"]
+	path = refs/geely-global-ha
+	url = https://github.com/nitaybz/geely-global-ha.git

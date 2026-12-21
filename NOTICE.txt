@@ -1,0 +1,26 @@
+NOTICE — third-party attributions
+=================================
+
+This project includes code and protocol research derived from, or
+developed alongside, the following open-source projects. Their
+licenses apply to the corresponding parts.
+
+nitaybz/geely-global-ha (MIT License)
+  Home Assistant integration for Geely connected vehicles. Parts of
+  `jelly-app/functions/geely_client/` — the reverse-engineered Geely
+  TSP protocol field mappings and request-signing scheme — are derived
+  from this project.
+  https://github.com/nitaybz/geely-global-ha
+
+YossiKon/geely-connect
+  Reference client for the Geely connected-services API; the vendored
+  `jelly-app/functions/geely_client/` client was ported from it.
+  https://github.com/YossiKon/geely-connect
+
+suyunkai/EVCam, ilmir96/EVCam
+  Reference implementations for the EVS/360-camera binder interface;
+  included as read-only submodules under `refs/` (see each project's
+  own license).
+
+Everything else in this repository is original work, released under
+the MIT License (see LICENSE).

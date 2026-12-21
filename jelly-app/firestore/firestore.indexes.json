@@ -1,0 +1,21 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "vehicles",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "memberUids", "arrayConfig": "CONTAINS"},
+        {"fieldPath": "linkedAt", "order": "DESCENDING"}
+      ]
+    },
+    {
+      "collectionGroup": "geelyEvents",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {"fieldPath": "accountId", "order": "ASCENDING"},
+        {"fieldPath": "ts", "order": "DESCENDING"}
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

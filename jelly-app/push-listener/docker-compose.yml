@@ -1,0 +1,14 @@
+services:
+  push-listener:
+    build: .
+    image: jelly-push-listener:latest
+    container_name: jelly-push-listener
+    restart: unless-stopped
+    env_file:
+      - .env
+    # logs via `docker compose logs -f` — journald já rotaciona
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
