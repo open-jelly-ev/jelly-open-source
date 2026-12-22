@@ -226,6 +226,8 @@ public final class GlPipeline implements SurfaceTexture.OnFrameAvailableListener
                 // ocupada, o primeiro attach não deve tomar o lock
                 checkSystemCamBusy();
                 handler.sendEmptyMessageDelayed(MSG_BUSY_CHECK, BUSY_CHECK_MS);
+                CamLog.event("pipe_start", "\"evsUp\":"
+                        + (EvsBinderClient.isServiceAvailable() ? 1 : 0));
                 ensureStarted();
                 // watchdog sempre agenda — cobre falhas de init/attach com retry
                 handler.sendEmptyMessageDelayed(MSG_WATCHDOG, WATCHDOG_INTERVAL_MS);
@@ -373,6 +375,7 @@ public final class GlPipeline implements SurfaceTexture.OnFrameAvailableListener
                     recoverEvs("auto: feed parado " + deadMs + "ms");
                 } else {
                     Log.w(TAG, "input stale " + deadMs + "ms — reattach");
+                    CamLog.event("stale", "\"deadMs\":" + deadMs);
                     attachInput();
                 }
             }
@@ -506,6 +509,7 @@ public final class GlPipeline implements SurfaceTexture.OnFrameAvailableListener
         }
         releaseInput();
         if (!EvsBinderClient.connect()) {
+            CamLog.event("attach", "\"ok\":0,\"evsUp\":0");
             notifyInputState(false);
             return;
         }
@@ -532,6 +536,8 @@ public final class GlPipeline implements SurfaceTexture.OnFrameAvailableListener
             firstDeadNanos = now;
         }
         Log.i(TAG, "attach input: attached=" + inputAttached);
+        CamLog.event("attach", "\"ok\":" + (inputAttached ? 1 : 0)
+                + ",\"evsUp\":1");
         notifyInputState(inputAttached);
     }
 
@@ -560,6 +566,7 @@ public final class GlPipeline implements SurfaceTexture.OnFrameAvailableListener
             }
             systemCamBusy = true;
             Log.i(TAG, "câmera de ré do sistema ativa — liberando feed");
+            CamLog.event("busy", "\"v\":1");
             releaseInput();
             lastFrameNanos = 0;
             firstDeadNanos = 0; // busy deliberado: janela morta reinicia
@@ -574,6 +581,7 @@ public final class GlPipeline implements SurfaceTexture.OnFrameAvailableListener
             busyFreeStreak = 0;
             systemCamBusy = false;
             Log.i(TAG, "câmera do sistema liberada — reanexando feed");
+            CamLog.event("busy", "\"v\":0");
             try {
                 ensureStarted(); // cobre também EGL quebrado durante o busy
             } catch (Throwable t) {
@@ -641,8 +649,11 @@ public final class GlPipeline implements SurfaceTexture.OnFrameAvailableListener
     private void recoverEvs(String reason) {
         lastEvsRecoverMs = SystemClock.elapsedRealtime();
         Log.w(TAG, "recuperação de câmera (" + reason + "): restart evsengine/evsapp");
+        CamLog.event("recover", "\"reason\":\""
+                + reason.replace("\"", "'") + "\"");
         releaseInput();
         boolean ok = true;
+        StringBuilder rcs = new StringBuilder();
         for (String svc : new String[]{"vendor.evs-hal", "evsengine", "evsapp"}) {
             try {
                 Process p = new ProcessBuilder("setprop", "ctl.restart", svc)
@@ -657,14 +668,24 @@ public final class GlPipeline implements SurfaceTexture.OnFrameAvailableListener
                 int rc = p.waitFor();
                 Log.i(TAG, "ctl.restart " + svc + " rc=" + rc
                         + " out=" + bos.toString().trim());
+                if (rcs.length() > 0) {
+                    rcs.append(',');
+                }
+                rcs.append(rc);
                 if (rc != 0) {
                     ok = false;
                 }
             } catch (Throwable t) {
                 Log.w(TAG, "ctl.restart " + svc + " falhou", t);
+                if (rcs.length() > 0) {
+                    rcs.append(',');
+                }
+                rcs.append('x');
                 ok = false;
             }
         }
+        CamLog.event("recover_rc", "\"allOk\":" + (ok ? 1 : 0)
+                + ",\"rcs\":\"" + rcs + "\"");
         // Engine sobe e religa a câmera em ~2-3s; sem frames antes disso
         try {
             Thread.sleep(ok ? 4000 : 1500);
@@ -673,6 +694,21 @@ public final class GlPipeline implements SurfaceTexture.OnFrameAvailableListener
             ensureStarted();
         } catch (Throwable t) {
             Log.e(TAG, "reattach pós-recovery falhou", t);
+        }
+        // Verificação ~15s depois: frames voltaram ou não? Discrimina
+        // "ctl.restart negado" de "restart ok mas feed não voltou".
+        Handler h = handler;
+        if (h != null) {
+            h.postDelayed(new Runnable() {
+                @Override public void run() {
+                    long dead = lastFrameNanos > 0
+                            ? (System.nanoTime() - lastFrameNanos) / 1_000_000
+                            : -1;
+                    CamLog.event("recover_check", "\"feedAlive\":"
+                            + (dead >= 0 && dead < 15000 ? 1 : 0)
+                            + ",\"deadMs\":" + dead);
+                }
+            }, 15000);
         }
     }
 
@@ -714,6 +750,10 @@ public final class GlPipeline implements SurfaceTexture.OnFrameAvailableListener
         } catch (Throwable t) {
             Log.w(TAG, "updateTexImage: " + t.getMessage());
             return;
+        }
+        if (firstDeadNanos != 0) {
+            CamLog.event("feed_ok", "\"afterDeadMs\":"
+                    + (System.nanoTime() - firstDeadNanos) / 1_000_000);
         }
         lastFrameNanos = System.nanoTime();
         firstDeadNanos = 0; // frame real — fecha a janela morta

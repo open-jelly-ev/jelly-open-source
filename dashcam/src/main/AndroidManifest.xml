@@ -2,8 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.jelly.dashcam"
     android:sharedUserId="android.uid.system"
-    android:versionCode="12"
-    android:versionName="0.3.3">
+    android:versionCode="13"
+    android:versionName="0.3.4">
 
     <uses-sdk
         android:minSdkVersion="28"
