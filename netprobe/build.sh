@@ -41,6 +41,19 @@ echo "== aapt2: link"
     --java "$OUT/gen" \
     "$OUT/res/res.zip"
 
+echo "== LocalConfig (local.properties)"
+# Config por instalação — copiar local.properties.example.
+RTDB_URL="https://your-project-default-rtdb.firebaseio.com"
+[ -f "$APP/local.properties" ] && . "$APP/local.properties"
+mkdir -p "$OUT/gen/dev/jelly/netprobe"
+cat > "$OUT/gen/dev/jelly/netprobe/LocalConfig.java" <<EOF
+package dev.jelly.netprobe;
+public final class LocalConfig {
+    public static final String RTDB_URL = "$RTDB_URL";
+    private LocalConfig() {}
+}
+EOF
+
 echo "== javac"
 find "$SRC/java" "$OUT/gen" -name '*.java' > "$OUT/sources.txt"
 "$JAVAC" -source 8 -target 8 \

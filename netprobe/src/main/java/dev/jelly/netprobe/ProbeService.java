@@ -26,13 +26,17 @@ import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.URL;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
 import java.util.concurrent.Callable;
@@ -62,6 +66,26 @@ public final class ProbeService extends Service {
     private static final int TCP_PORT = 443;
     private static final String HTTP204_URL =
             "http://connectivitycheck.gstatic.com/generate_204";
+    // APN-whitelist discovery: candidate hosts probed over tbox0. The TBox
+    // gateway resolves DNS but blocks generic TCP egress; captive-check and
+    // carrier-whitelisted hosts (if any) are the exceptions we hunt for.
+    private static final String[] SCAN_HOSTS = {
+        "connectivitycheck.gstatic.com",
+        "clients3.google.com",
+        "www.google.com",
+        "www.gstatic.com",
+        "www.googleapis.com",
+        "android.googleapis.com",
+        "firestore.googleapis.com",
+        "fcm.googleapis.com",
+        "mtalk.google.com",
+        "storage.googleapis.com",
+        "access-app-global.geely.com",
+        "m-lcmsam-us.geely.com",
+        "api.ecloudus.com",
+        "captcha4.geely.com",
+    };
+    private static final long SCAN_PERIOD_MS = 10 * 60 * 1000;
 
     private ConnectivityManager cm;
     private WifiManager wm;
@@ -72,6 +96,8 @@ public final class ProbeService extends Service {
     private String curDay = "";
     private long t0;
     private volatile boolean running;
+    private long nextScanAt = 0;
+    private volatile boolean scanning = false;
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
@@ -291,6 +317,14 @@ public final class ProbeService extends Service {
               .append(",\"http_def\":").append(await(hDef, HTTP_TIMEOUT_MS))
               .append(",\"http_tbox\":").append(await(hEth, HTTP_TIMEOUT_MS));
         }
+
+        // Whitelist sweep over tbox0 — cheap enough to run whether or not
+        // wifi is the default, and results upload once any WAN is up.
+        if (eth != null && !scanning
+                && SystemClock.elapsedRealtime() >= nextScanAt) {
+            nextScanAt = SystemClock.elapsedRealtime() + SCAN_PERIOD_MS;
+            runScan(eth);
+        }
         sb.append('}');
         writeLine(sb.toString());
     }
@@ -474,6 +508,163 @@ public final class ProbeService extends Service {
             return eperm ? -2 : -1;
         } catch (Throwable t) {
             return -1;
+        }
+    }
+
+    // ---- APN whitelist scan ----
+
+    /**
+     * Sweep SCAN_HOSTS (+ the RTDB host) over the tbox0 network. Each host is
+     * probed for DNS, TCP:443, HTTPS and HTTP reachability; the aggregate
+     * result is logged and uploaded to RTDB when the default network has WAN.
+     */
+    private void runScan(final Network eth) {
+        scanning = true;
+        final List<Future<String>> fs = new ArrayList<>();
+        for (final String host : scanHosts()) {
+            fs.add(exec.submit(new Callable<String>() {
+                @Override public String call() {
+                    return scanHost(eth, host);
+                }
+            }));
+        }
+        exec.submit(new Callable<Void>() {
+            @Override public Void call() {
+                StringBuilder rows = new StringBuilder();
+                for (Future<String> f : fs) {
+                    try {
+                        String r = f.get(20, TimeUnit.SECONDS);
+                        if (r != null) {
+                            if (rows.length() > 0) {
+                                rows.append(',');
+                            }
+                            rows.append(r);
+                        }
+                    } catch (Throwable t) {
+                        f.cancel(true);
+                    }
+                }
+                try {
+                    String body = "{\"ts\":" + System.currentTimeMillis()
+                            + ",\"rows\":[" + rows + "]}";
+                    writeLine("{\"ev\":\"scan\",\"wall\":"
+                            + System.currentTimeMillis() + ",\"rows\":[" + rows + "]}");
+                    uploadScan(body);
+                } finally {
+                    scanning = false;
+                }
+                return null;
+            }
+        });
+    }
+
+    private String[] scanHosts() {
+        List<String> hosts = new ArrayList<>(Arrays.asList(SCAN_HOSTS));
+        try {
+            String h = new URL(LocalConfig.RTDB_URL).getHost();
+            if (h != null && h.indexOf('.') > 0) {
+                hosts.add(h);
+            }
+        } catch (Throwable ignored) { }
+        return hosts.toArray(new String[0]);
+    }
+
+    /** Per-host probes over the given network; returns a compact JSON row. */
+    private String scanHost(final Network net, final String host) {
+        StringBuilder r = new StringBuilder(160);
+        r.append("{\"h\":").append(js(host));
+        long dns = -1;
+        try {
+            long st = System.nanoTime();
+            InetAddress[] a = net.getAllByName(host);
+            dns = (System.nanoTime() - st) / 1000000L;
+            if (a == null || a.length == 0) {
+                dns = -1;
+            }
+        } catch (Throwable t) {
+            dns = -1;
+        }
+        r.append(",\"dns\":").append(dns)
+         .append(",\"tcp\":").append(tcpConnect(net, host, 443))
+         .append(",\"https\":").append(httpCode(net, "https://" + host + "/"))
+         .append(",\"http\":").append(httpCode(net, "http://" + host + "/"));
+        return r.append('}').toString();
+    }
+
+    /** TCP connect to host:port bound on net; ms or -1. */
+    private long tcpConnect(Network net, String host, int port) {
+        long st = System.nanoTime();
+        Socket s = new Socket();
+        try {
+            net.bindSocket(s);
+            s.connect(new InetSocketAddress(host, port), (int) TCP_TIMEOUT_MS);
+            return (System.nanoTime() - st) / 1000000L;
+        } catch (Throwable t) {
+            return -1L;
+        } finally {
+            try {
+                s.close();
+            } catch (Throwable ignored) { }
+        }
+    }
+
+    /** GET url over net; response code (any = reachable) or -1. */
+    private long httpCode(Network net, String url) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) net.openConnection(new URL(url));
+            c.setConnectTimeout((int) HTTP_TIMEOUT_MS);
+            c.setReadTimeout((int) HTTP_TIMEOUT_MS);
+            c.setInstanceFollowRedirects(false);
+            c.connect();
+            return c.getResponseCode();
+        } catch (Throwable t) {
+            return -1L;
+        } finally {
+            if (c != null) {
+                c.disconnect();
+            }
+        }
+    }
+
+    /** PUT the scan result under cars/{carId}/netprobeScan (best effort). */
+    private void uploadScan(String body) {
+        String carId = carId();
+        if (carId == null || LocalConfig.RTDB_URL.contains("your-project")) {
+            return;
+        }
+        HttpURLConnection c = null;
+        try {
+            URL u = new URL(LocalConfig.RTDB_URL
+                    + "/cars/" + carId + "/netprobeScan.json");
+            c = (HttpURLConnection) u.openConnection();
+            c.setRequestMethod("PUT");
+            c.setDoOutput(true);
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(5000);
+            c.setRequestProperty("Content-Type", "application/json");
+            byte[] bytes = body.getBytes("UTF-8");
+            OutputStream os = c.getOutputStream();
+            os.write(bytes);
+            os.close();
+            c.getResponseCode();
+        } catch (Throwable t) {
+            Log.w(TAG, "scan upload failed: " + t);
+        } finally {
+            if (c != null) {
+                c.disconnect();
+            }
+        }
+    }
+
+    /** dashcam owns the carId; same sharedUserId lets us read its prefs. */
+    private String carId() {
+        try {
+            Context dc = createPackageContext("dev.jelly.dashcam", 0);
+            return dc.getSharedPreferences("sentinel", Context.MODE_PRIVATE)
+                    .getString("car_id", null);
+        } catch (Throwable t) {
+            return null;
         }
     }
 

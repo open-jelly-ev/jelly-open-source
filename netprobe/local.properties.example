@@ -1,0 +1,2 @@
+# RTDB base URL for scan-result uploads (same value as dashcam's).
+RTDB_URL=https://your-project-default-rtdb.firebaseio.com
