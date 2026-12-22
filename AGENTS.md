@@ -42,6 +42,17 @@ Os `build.sh` geram `gen/dev/jelly/*/LocalConfig.java` a partir do
 `local.properties` — sem o arquivo o build sai com placeholder
 (o app builda mas não conecta).
 
+## Convenção de commits
+
+- Autor/committer sempre `open-jelly-ev <jelly-mantainer@tutamail.com>`
+  (config local do repo).
+- Mensagem limpa, sem trailers de ferramenta ("Generated with …",
+  "Co-Authored-By …") — ver `git log` para o estilo.
+- Nada de dados pessoais ou de instalação no repo: nomes, emails, IDs de
+  carro, IPs, URLs reais de backend, tokens. Config real fica nos
+  `*.example` com placeholder.
+- `git push` só com pedido explícito.
+
 ## Publicar apps de carro
 
 1. Bump `android:versionCode` + `versionName` no `AndroidManifest.xml`
