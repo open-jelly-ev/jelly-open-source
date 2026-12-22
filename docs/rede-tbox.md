@@ -39,12 +39,15 @@ IHU629G: interface tbox0  (192.168.225.99/24, gw+DNS 192.168.225.1)
 | portas no TBox (`22/23/53tcp/80/443/8080` em 192.168.225.1) | closed (não expõe serviços) |
 
 Conclusão: **o TBox faz NAT e entrega internet completa para a central —
-IP e DNS — pelo menos parado na garagem.** Minha conclusão anterior
-("não roteia") estava errada — o `ping -I tbox0` falhava por artefato de
-SO_BINDTODEVICE contra as regras de fwmark do netd, não por firewall.
-Com rota explícita (`ip route add <ip> via 192.168.225.1 dev tbox0`) o
-tráfego flui normal. **ATENÇÃO: a medição de 2026-12-09 em movimento
-contradiz o caso geral — ver "Medição em rolê real" abaixo.**
+IP e DNS — pelo menos parado na garagem naquele dia.** Minha conclusão
+anterior ("não roteia") estava errada — o `ping -I tbox0` falhava por
+artefato de SO_BINDTODEVICE contra as regras de fwmark do netd, não por
+firewall. Com rota explícita (`ip route add <ip> via 192.168.225.1 dev
+tbox0`) o tráfego flui normal. **ATENÇÃO: esse foi o ÚNICO episódio de
+WAN observado — a medição de 2026-12-09 em movimento e os 15 dias de
+telemetria seguintes (14.290 probes, zero sucessos) mostram que o APN é
+restrito na prática — ver "Medição em rolê real" e "15 dias de
+telemetria" abaixo.**
 
 ## O problema real: `tbox0` é intermitente
 
@@ -117,9 +120,47 @@ TBox.
 Pendente honesto: na garagem parado já medimos ping 8.8.8.8 ~20ms e TCP
 443 aberto por essa mesma rede — ou seja, a WAN já funcionou em algum
 estado. Ou a sessão de dados morre com o tempo/em movimento (flaps de
-PDP), ou a política do APN varia. Novos rolês com a 0.2.0 mostram se
-`tcp_tbox>0` volta a aparecer — se aparecer, a WAN é intermitente e um
-app de telemetria pode aproveitar janelas.
+PDP), ou a política do APN varia. **Respondido pelos 15 dias de
+telemetria abaixo: janelas de WAN são raríssimas — não dá pra contar.**
+
+## 15 dias de telemetria (2026-12-08 → 12-22, NetProbe contínuo)
+
+~129h de ticks (5s), 8.273 callbacks de rede, 16 boots — em casa, na rua
+e em rolês reais. Total de **14.290 probes WAN** disparados sempre que o
+default não era WiFi:
+
+| Probe | Positivos | Leitura |
+|---|---|---|
+| `tcp_def` + `tcp_tbox` (connect 1.1.1.1:443, bindado por Network) | **0 / 14.290** | WAN morta sempre |
+| `http_def` + `http_tbox` (generate_204) | **0 / 14.290** | idem |
+| `icmp8` (ping 8.8.8.8) | 4 / 17.331 | vazamentos pontuais ~24-59ms |
+| `gw` (ping 192.168.225.1) | 12.993 / 12.999 | link IHU↔TBox perfeito |
+| `dns_tbox` (resolve `www.google.com` via 192.168.225.1) | 59.408 / 60.901 (~97%) | resolver do TBox vivo |
+
+**Veredito**: o APN do SIM Geely confirma-se restrito em uso real —
+TCP:443 e HTTP nunca abriram fora do episódio isolado na garagem
+(2026-12-08, sessão PDP recém-estabelecida?). Tratar o 4G do carro como
+**inexistente para apps**: a única WAN da IHU é WiFi (hotspot/casa).
+O que o TBox faz pela IHU é só gateway local + DNS forwarding — e é por
+ele que a telemática Geely roda (canal próprio, fora do Android).
+
+Redes WiFi observadas no período: rede doméstica, hotspot do celular e
+redes de terceiros, além de ~17k ticks sem WiFi (rua/offline).
+
+### Consequência prática
+
+- **Internet móvel da IHU = hotspot do celular.** Associa como cliente
+  normal e é o único caminho WAN que existe na prática.
+- Sem celular, a IHU fica 100% offline — mas os comandos remotos Geely
+  continuam funcionando porque rodam no modem/stack do próprio TBox
+  (canal TSP dedicado), não pelo Android.
+- O `def_val=VALIDATED` durante esses períodos é falso positivo
+  confirmado em escala: o captive check passa mas nenhum TCP sai
+  (o endpoint do check provavelmente é alcançável pelo APN privado).
+- Única superfície aberta: **UDP/53 upstream funciona** — DNS real
+  resolve via tbox0 com WAN morta. Suficiente pra DNS tunneling de
+  telemetria mínima em teoria (~KB/s, iodine-style), mas frágil e
+  claramente fora do design pretendido pela Geely.
 
 ## Jelly NetProbe (`netprobe/`, `dev.jelly.netprobe`)
 
@@ -176,7 +217,8 @@ bindada automaticamente).
   `onCapabilitiesChanged` e re-registrar o request — e não assumir que
   "sem resposta" = sem rede.
 - Não testado: throughput real (a WAN estava morta no único rolê medido).
-- **Provado em campo: a WAN geral NÃO funciona em movimento** (TCP 443 e
-  HTTP 204 = -1 em 349/349 amostras, 2026-12-09) — o APN do SIM Geely é
-  restrito. O ping/TCP que passou na garagem indica que a sessão WAN pode
-  existir em alguns estados — tratar como intermitente, nunca garantida.
+- **Provado em campo: a WAN geral NÃO funciona em uso real** — TCP 443 e
+  HTTP 204 = -1 em 100% de 14.290 probes ao longo de 15 dias
+  (2026-12-08 → 12-22). O APN do SIM Geely é restrito; o ping/TCP que
+  passou na garagem foi exceção isolada. Tratar como indisponível, não
+  intermitente.
