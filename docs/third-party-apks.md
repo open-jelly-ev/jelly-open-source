@@ -37,6 +37,13 @@ na IHU629G e o checklist antes de publicar um app novo.
 - **Fermata Auto** — funciona (media apps sideload); nota: geração de
   `com.google.android.projection.gearhead` requer componentes Google
   que a IHU não tem — usar a build "control"/widgets.
+- **Netflix** (`com.netflix.mediaclient` 9.96.1, armeabi-v7a, minSdk
+  28) — publicado; **validação pendente na IHU**. Não há patch Morphe
+  para ele: instala como APK puro e o playback depende do Widevine da
+  unidade (provável L3 → SD; HD/4K exigiria L1) e do Play Integrity,
+  que o MicroG-RE cobre parcialmente. Se recusar login/playback,
+  alternativa é o site no Firefox da loja. Apps Google patchados
+  (Maps, YouTube, YT Music) estão em `docs/google-maps-microg.md`.
 
 `.apkm` (bundle APKMirror: `base.apk` + `split_config.*.apk`) — o
 badging sai do `base.apk` interno e a store (≥ 0.3.0) instala todos os
