@@ -36,6 +36,58 @@ int v = (int) pm.getProperty(Integer.class, 0x2140800f /*GEAR_SELECTION*/, 0)
 pm.registerCallback(listener, 0x11400408 /*TURN_SIGNAL_STATE*/, 0.0f);
 ```
 
+## Cruzamento com projetos da comunidade
+
+Fontes externas que documentam IDs desta unidade — úteis como referência,
+mas **leia com senso crítico**: aqui separamos o que nós mesmos já
+validamos no carro do que só está documentado fora.
+
+### Ex2-Energia (Saullo) — github.com/saullomiguel-lab/Ex2-Energia
+
+App da comunidade (painel de energia/cargas). Os IDs vêm do projeto do
+Timóteo (`Timoteohss/geelybattery_releases`, Apache-2.0) + leituras
+próprias. O repo dele documenta ~80 props com fórmulas de decode
+(`VehicleProps.kt` + tabela no README).
+
+**Marcha — mesma técnica, detalhes diferentes:**
+
+| | dashcam (`CarProps`) | Energia (`CarReader.readGear`) |
+|---|---|---|
+| primária | `CURRENT_GEAR` `0x11400401` ✓ viva | `CURRENT_GEAR` `0x11400401` |
+| fallback | `GEAR_SELECTION` `0x2140800f` (vendor) | `GEAR_SELECTION` `0x11400400` (AOSP) |
+| área | só `0` | tenta `-1`, depois `0` |
+| decode | switch exato (1→N,2→R,4→P,8→D) | bitmask D>P>R>N |
+
+Status de cada finding:
+
+- **`0x11400400` (GEAR_SELECTION AOSP) — provável, NÃO confirmado por nós.**
+  No app dele, `CURRENT_GEAR` é testado antes e sabemos que ela responde
+  — então a UI mostrando marcha não prova que `0x11400400` esteja viva;
+  a nota de decode no README dele é idêntica à spec AOSP (`VehicleGear`),
+  pode ser transcrição da documentação. Validar com
+  `getProperty(0x11400400, 0)` na unidade antes de usar como fallback.
+- **Área `-1`** — heurística dele, não sabemos se retorna algo nesta
+  stack (`-1` não é área válida no padrão). Candidata a probe extra para
+  props que lemos `null` na área `0`.
+- **Decode por bitmask** — mais tolerante a valores transitórios que o
+  nosso switch exato (que devolve "—" em valores compostos).
+
+**Props que ele documenta e nós não temos mapeadas** (plausíveis,
+pendentes de validação no carro — ver `VehicleProps.kt` dele p/ fórmulas):
+`IPKFUEL_VEHICLE_SPEED` `0x2140A258` (km/h exato do painel, `raw*0.05625`),
+`AC_AMBIENT_TEMP` `0x2140A377` (`(x−80)/2` °C), `BODY_BATTERY_U_BATT_INFO`
+`0x21408006` (12V, décimos de V), posições de portas/frunk/porta-malas/
+vidros (`DOOR_POS_VENDOR`, `WINDOW_POS_READ`…), regen `0x2140A6F3`, modo
+de condução `0x214020D5` e a família de recarga/V2L
+(`CHARGING_*`, `DISCHARGING_*`, `DCHA_*`).
+
+**`roadcastd`** — o APK dele embute um daemon nativo (do projeto do
+Timóteo) que lê o VHAL **direto pelo `vehicle@2.0-service`**, sem o Car
+service, e expõe sinais CAN por socket `@roadcast`. Os strings mostram
+sinais vendor de marcha que valem investigar: `VCU_ModeGearDisplaySts`,
+`BCM_ReverseGearInfo`, `VCU_GearRemind`. Caminho alternativo se um dia o
+Car service limitar leituras.
+
 ## Notas
 
 - IDs do fornecedor seguem `0x21xxxxxx` (custom) e os AOSP `0x11xxxxxx`;
