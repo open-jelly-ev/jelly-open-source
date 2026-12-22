@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- fundo escuro -->
+    <path
+        android:fillColor="#102027"
+        android:pathData="M0,0h48v48h-48z" />
+    <!-- três painéis lado a lado (slots do dashboard) -->
+    <path
+        android:fillColor="#4DD0E1"
+        android:pathData="M7,12h11v24h-11z" />
+    <path
+        android:fillColor="#26A69A"
+        android:pathData="M20,12h11v24h-11z" />
+    <path
+        android:fillColor="#80DEEA"
+        android:pathData="M33,12h11v24h-11z" />
+    <!-- base do console -->
+    <path
+        android:fillColor="#37474F"
+        android:pathData="M7,39h37v3h-37z" />
+</vector>

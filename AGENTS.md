@@ -10,6 +10,10 @@
   da IHU (volume do bip do sensor de ré via adaptapi ECARX). Mesmo build.
   Mapeamentos em `docs/pdc-volume.md`.
 - `store/` — Jelly Store (`dev.jelly.store`): a loja na central. Idem.
+- `cockpit/` — Jelly Cockpit (`dev.jelly.cockpit`): dashboard em slots
+  com divisor arrastável que hospeda apps instalados via freeform
+  multi-window (windowingMode 5) + widgets nativos (telemetria VHAL,
+  mídia, launcher). Mesmo build.
 - `sentinel/` — app do celular (Flutter, `dev.jelly.sentinel`,
   blocs/cubits + `data/`). Verificar: `cd sentinel && flutter analyze &&
   flutter test`.
