@@ -18,7 +18,8 @@ public final class CarProps {
     public static final int PERF_VEHICLE_SPEED_DISPLAY = 291504648; // int, bruto painel
     public static final int CURRENT_GEAR = 289408001;               // int bitmask (usado pelo GearMonitor do DualDashcam)
     public static final int GEAR_SELECTION = 557875215;             // 0x2140800f, int bitmask (dump: GEAR_SELECTION)
-    public static final int IGNITION_STATE = 557875211;             // 0x2140800b, int
+    public static final int IGNITION_STATE = 557875211;             // 0x2140800b, int — enum AOSP: LOCK=1, OFF=2, ACC=3, ON=4, START=5
+    public static final int SOC_SLEEP_SIGN = 557879312;             // 0x21409010 — sinal de sono do SoC (MCU)
     public static final int TURN_LEVER = 557883909;                 // BCM_TURN_LEVER_STATUS (0=none,1=left,2=right)
     public static final int PERF_ODOMETER = 291504644;              // float, km
 
@@ -234,6 +235,19 @@ public final class CarProps {
                 return null;
             }
         }
+    }
+
+    /** Int cru sem conectar — ilegível/ausente → -1. Seguro de qualquer thread. */
+    public static int peekInt(int propId) {
+        Object v = peekRaw(propId);
+        if (v instanceof Number) {
+            return ((Number) v).intValue();
+        }
+        if (v instanceof int[]) {
+            int[] a = (int[]) v;
+            return a.length > 0 ? a[0] : -1;
+        }
+        return -1;
     }
 
     /**

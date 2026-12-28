@@ -172,6 +172,19 @@ public final class GlPipeline implements SurfaceTexture.OnFrameAvailableListener
     // ~3.3 Hz: rápido o suficiente para as props de lâmpada de seta (~1.5 Hz)
     // aparecerem como pisca real no vídeo
     private static final long BUSY_CHECK_MS = 300;
+    // Sleep guard: a cada ~7 busy-checks (~2.1 s). 3 leituras (~6 s) antes de
+    // suspender, 2 (~4 s) para acordar — histerese contra flicker de prop.
+    private static final int SLEEP_CHECK_EVERY = 7;
+    private static final int SLEEP_STREAK = 3;
+    private static final int WAKE_STREAK = 2;
+    private volatile boolean suspended;
+    private int sleepTick;
+    private int sleepStreak;
+    private int wakeStreak;
+    private int lastIgn = Integer.MIN_VALUE;
+    private int lastSleepSign = Integer.MIN_VALUE;
+    private int lastInteractive = -1;
+    private Object powerManager;
 
     /** Superfícies de saída ativas e seus EGLSurfaces. */
     private final Map<Surface, EGLSurface> outputs = new HashMap<Surface, EGLSurface>();
@@ -210,6 +223,10 @@ public final class GlPipeline implements SurfaceTexture.OnFrameAvailableListener
                         if (running) {
                             checkSystemCamBusy();
                             pollPanel();
+                            if (++sleepTick >= SLEEP_CHECK_EVERY) {
+                                sleepTick = 0;
+                                checkSleepState();
+                            }
                             handler.sendEmptyMessageDelayed(MSG_BUSY_CHECK, BUSY_CHECK_MS);
                         }
                         break;
@@ -339,9 +356,10 @@ public final class GlPipeline implements SurfaceTexture.OnFrameAvailableListener
         if (!running) {
             return;
         }
-        if (systemCamBusy) {
+        if (systemCamBusy || suspended) {
             // ré: feed liberado propositalmente — não reanexar nem
-            // tratar como stale (evita brigar pelo mDvrCameraLock)
+            // tratar como stale (evita brigar pelo mDvrCameraLock).
+            // suspended: feed solto por sono do carro — idem.
             Handler h = handler;
             if (h != null) {
                 h.sendEmptyMessageDelayed(MSG_WATCHDOG, WATCHDOG_INTERVAL_MS);
@@ -503,8 +521,8 @@ public final class GlPipeline implements SurfaceTexture.OnFrameAvailableListener
 
     /** Cria SurfaceTexture+Surface de entrada e anexa ao bdstar.render.engine. */
     private void attachInput() {
-        if (systemCamBusy) {
-            Log.d(TAG, "attach pulado — câmera do sistema ocupada");
+        if (systemCamBusy || suspended) {
+            Log.d(TAG, "attach pulado — sistema ocupado ou carro dormindo");
             return;
         }
         releaseInput();
@@ -587,6 +605,101 @@ public final class GlPipeline implements SurfaceTexture.OnFrameAvailableListener
             } catch (Throwable t) {
                 Log.e(TAG, "reattach pós-busy falhou", t);
             }
+        }
+    }
+
+    /**
+     * Guarda de sono: o MAX9286/ISP latcha quando o SoC suspende com o feed
+     * EVS preso (freeze da ré no wake — a falha que o reboot da central cura
+     * mas o recoverEvs não). Solta o input quando o carro está indo dormir —
+     * tela apagada + ignição OFF/ACC/LOCK, ou o MCU sinalizando via
+     * SOC_SLEEP_SIGN — para o suspend rodar sem stream ativo. Reanexa ao
+     * acordar (tela interativa ou ignição ON/START). ign ilegível não suspende
+     * (fail-open: na dúvida continua gravando).
+     */
+    private void checkSleepState() {
+        int ign, sign;
+        boolean interactive;
+        try {
+            ign = CarProps.peekInt(CarProps.IGNITION_STATE);
+            sign = CarProps.peekInt(CarProps.SOC_SLEEP_SIGN);
+            interactive = isInteractive();
+        } catch (Throwable t) {
+            return;
+        }
+        int intFlag = interactive ? 1 : 0;
+        if (ign != lastIgn || sign != lastSleepSign || intFlag != lastInteractive) {
+            Log.i(TAG, "power: ign=" + ign + " sleepSign=" + sign
+                    + " interactive=" + interactive);
+            CamLog.event("pw", "\"ign\":" + ign + ",\"sign\":" + sign
+                    + ",\"int\":" + intFlag);
+            lastIgn = ign;
+            lastSleepSign = sign;
+            lastInteractive = intFlag;
+        }
+        boolean sleepWanted = !interactive
+                && (sign > 0 || (ign >= 1 && ign <= 3));
+        boolean wakeWanted = interactive || ign >= 4;
+        if (sleepWanted) {
+            wakeStreak = 0;
+            if (suspended || ++sleepStreak < SLEEP_STREAK) {
+                return;
+            }
+            sleepStreak = 0;
+            suspended = true;
+            Log.i(TAG, "carro indo dormir — liberando feed (ign=" + ign
+                    + " sign=" + sign + ")");
+            CamLog.event("sleep", "\"v\":1,\"ign\":" + ign
+                    + ",\"sign\":" + sign);
+            releaseInput();
+            lastFrameNanos = 0;
+            firstDeadNanos = 0; // sono deliberado: janela morta reinicia
+            notifyInputState(false);
+        } else if (wakeWanted) {
+            sleepStreak = 0;
+            if (!suspended || ++wakeStreak < WAKE_STREAK) {
+                return;
+            }
+            wakeStreak = 0;
+            suspended = false;
+            Log.i(TAG, "carro acordou — reanexando feed (ign=" + ign + ")");
+            CamLog.event("sleep", "\"v\":0,\"ign\":" + ign);
+            try {
+                ensureStarted();
+            } catch (Throwable t) {
+                Log.e(TAG, "reattach pós-sleep falhou", t);
+            }
+        } else {
+            sleepStreak = 0;
+            wakeStreak = 0;
+        }
+    }
+
+    private android.content.Context appCtx() {
+        try {
+            return (android.content.Context) Class.forName("android.app.ActivityThread")
+                    .getMethod("currentApplication").invoke(null);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** Tela interativa (ligada). Falha de leitura → true (fail-open). */
+    private boolean isInteractive() {
+        try {
+            android.content.Context ctx = appCtx();
+            if (ctx == null) {
+                return true;
+            }
+            Object pm = powerManager;
+            if (pm == null) {
+                pm = ctx.getSystemService(android.content.Context.POWER_SERVICE);
+                powerManager = pm;
+            }
+            return pm instanceof android.os.PowerManager
+                    && ((android.os.PowerManager) pm).isInteractive();
+        } catch (Throwable t) {
+            return true;
         }
     }
 
