@@ -162,6 +162,51 @@ redes de terceiros, além de ~17k ticks sem WiFi (rua/offline).
   telemetria mínima em teoria (~KB/s, iodine-style), mas frágil e
   claramente fora do design pretendido pela Geely.
 
+## Scan de whitelist por host (2026-12-28, NetProbe 0.3.0)
+
+O `VALIDATED` falso-positivo levantava a pergunta: se o captive check do
+Android passa pelo APN, haveria uma **whitelist de hosts** na
+operadora — e talvez ela incluísse endpoints Google/Firebase. Experimento:
+a cada 10 min o NetProbe sonda 15 hosts bindados na `tbox0` com 4 probes
+cada — `dns` (resolve pelo 192.168.225.1), `tcp` (connect :443),
+`https` (GET com TLS+SNI — pega filtro por hostname) e `http` (GET :80).
+
+Lista: `connectivitycheck.gstatic.com`, `clients3.google.com`,
+`www.google.com`, `www.gstatic.com`, `www.googleapis.com`,
+`android.googleapis.com`, `firestore.googleapis.com`, `fcm.googleapis.com`,
+`mtalk.google.com`, `storage.googleapis.com`, os backends Geely
+`access-app-global.geely.com`, `m-lcmsam-us.geely.com`, `api.ecloudus.com`,
+`captcha4.geely.com` e o host do próprio RTDB (`*.firebaseio.com`).
+
+Resultado em 5 sweeps (~1h50 de cobertura, com a unidade acordada e um
+rolê no meio):
+
+| Host | dns | tcp | https | http |
+|---|---|---|---|---|
+| `api.ecloudus.com` | ~500-5600ms | -1 | **200 em 2 sweeps** | -1 |
+| todos os outros 14 | resolve quando tbox0 up | -1 | -1 | -1 |
+
+Leitura:
+
+- **A whitelist existe e é por host**: `api.ecloudus.com` (backend da
+  telemática Geely) completou TLS+GET inteiro em 2 sweeps enquanto TODOS
+  os demais falhavam — incluindo o endpoint do captive check. O `tcp`
+  cru -1 com `https` 200 sugere que o caminho aprovado não é connect
+  genérico (SNI-aware ou stateful por sessão APN).
+- **É intermitente**: o mesmo host passou 2× seguidas e falhou nos 3
+  sweeps seguintes — provavelmente atrelado à sessão de dados que o
+  TBox abre para a telemática, não a uma regra estática.
+- **Nada explorável**: o único destino que passa é servidor da Geely —
+  não dá pra hospedar telemetria própria ali. Google/Firebase/RTDB: zero
+  passagem em todos os sweeps.
+- **DNS continua sendo a única saída genérica**: com `tbox0` no ar,
+  nomes arbitrários resolvem (recursão upstream real). Confirma o caminho
+  do DNS tunnel como único transporte próprio possível — upload por
+  subdomínios de um domínio próprio, download por respostas TXT.
+
+Resultados também sobem para `cars/<id>/netprobeScan` no RTDB a cada
+sweep quando há WAN real para o upload (WiFi/hotspot).
+
 ## Jelly NetProbe (`netprobe/`, `dev.jelly.netprobe`)
 
 Sonda dedicada para capturar isso em campo. Foreground service +
