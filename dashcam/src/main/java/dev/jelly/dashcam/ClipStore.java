@@ -1,5 +1,6 @@
 package dev.jelly.dashcam;
 
+import android.content.Context;
 import android.os.Environment;
 import android.util.Log;
 
@@ -32,10 +33,70 @@ public final class ClipStore {
     private ClipStore() {
     }
 
-    public static File baseDir() {
-        return new File(
+    private static File base;
+
+    /**
+     * Diretório base dos clips. Cascata: 1) /sdcard/Download público (quando
+     * o sdcardfs deixa o uid do app escrever), 2) getExternalFilesDir()
+     * (per-app — não exige sdcard_rw), 3) filesDir interno. Resolvido uma vez
+     * com probe-write; o público só é escolhido se realmente aceitar escrita.
+     */
+    public static synchronized File baseDir() {
+        if (base == null) {
+            base = pick();
+            Log.i(TAG, "baseDir=" + base);
+        }
+        return base;
+    }
+
+    private static File pick() {
+        File pub = new File(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
                 DIR_NAME);
+        if (writable(pub)) {
+            return pub;
+        }
+        Context ctx = appCtx();
+        if (ctx != null) {
+            File ext = ctx.getExternalFilesDir(null);
+            if (ext != null) {
+                File dir = new File(ext, DIR_NAME);
+                if (writable(dir)) {
+                    return dir;
+                }
+            }
+            File dir = new File(ctx.getFilesDir(), DIR_NAME);
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+            return dir;
+        }
+        return pub;
+    }
+
+    private static boolean writable(File dir) {
+        File probe = new File(dir, ".wprobe");
+        try {
+            if (!dir.isDirectory() && !dir.mkdirs()) {
+                return false;
+            }
+            if (!probe.createNewFile()) {
+                probe.delete();
+                return true;
+            }
+            probe.delete();
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private static Context appCtx() {
+        try {
+            return (Context) Class.forName("android.app.ActivityThread")
+                    .getMethod("currentApplication").invoke(null);
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     public static File newClip() {

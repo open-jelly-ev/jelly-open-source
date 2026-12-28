@@ -748,9 +748,7 @@ public final class ProbeService extends Service {
             String day = new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date());
             if (!day.equals(curDay) || out == null) {
                 closeWriter();
-                File dir = new File(
-                        Environment.getExternalStoragePublicDirectory(
-                                Environment.DIRECTORY_DOWNLOADS), "netprobe");
+                File dir = logDir();
                 //noinspection ResultOfMethodCallIgnored
                 dir.mkdirs();
                 File f = new File(dir, "netprobe_" + day + ".jsonl");
@@ -763,6 +761,53 @@ public final class ProbeService extends Service {
             out.flush();
         } catch (Throwable t) {
             Log.e(TAG, "write failed", t);
+        }
+    }
+
+    /**
+     * Onde o jsonl vai. /sdcard/Download público primeiro (sdcardfs precisa
+     * deixar o uid escrever); cai para o dir privado do app (per-app — não
+     * exige sdcard_rw) e por fim para filesDir. Cacheado por processo.
+     */
+    private File logDir;
+    private File logDir() {
+        if (logDir != null) {
+            return logDir;
+        }
+        File pub = new File(
+                Environment.getExternalStoragePublicDirectory(
+                        Environment.DIRECTORY_DOWNLOADS), "netprobe");
+        if (writable(pub)) {
+            logDir = pub;
+            return logDir;
+        }
+        File ext = getExternalFilesDir(null);
+        if (ext != null) {
+            File dir = new File(ext, "netprobe");
+            if (writable(dir)) {
+                logDir = dir;
+                return logDir;
+            }
+        }
+        logDir = new File(getFilesDir(), "netprobe");
+        //noinspection ResultOfMethodCallIgnored
+        logDir.mkdirs();
+        return logDir;
+    }
+
+    private boolean writable(File dir) {
+        File probe = new File(dir, ".wprobe");
+        try {
+            if (!dir.isDirectory() && !dir.mkdirs()) {
+                return false;
+            }
+            boolean ok = probe.createNewFile() || probe.exists();
+            if (ok) {
+                probe.delete();
+            }
+            return ok;
+        } catch (Throwable t) {
+            return false;
         }
     }
 
